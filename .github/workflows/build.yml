@@ -47,7 +47,7 @@ jobs:
           echo "MRM_SB_CERT=$RUNNER_TEMP/sb.crt" >> "$GITHUB_ENV"
 
       - name: Build distro (Docker, alpine:latest)
-        run: ./distro/build-distro.sh
+        run: sh ./distro/build-distro.sh
 
       - name: Checksums
         run: |
