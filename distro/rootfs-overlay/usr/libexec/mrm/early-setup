@@ -1,0 +1,6 @@
+#!/bin/sh
+# runs once from inittab (sysinit)
+mkdir -p /run/mrm /mnt
+ln -sf /run/mrm /var/run 2>/dev/null
+echo 3 > /proc/sys/kernel/printk 2>/dev/null
+exit 0

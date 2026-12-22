@@ -1,0 +1,30 @@
+#!/bin/sh
+# tty1 session launcher: BusyBox init respawns this script, and it respawns mrm-shell.
+# It also escalates when the shell keeps crashing: first force the software renderer,
+# then fall back to a rescue shell so the machine is never left with a blank screen.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export HOME=/root TERM=linux LANG=C.UTF-8
+export SDL_VIDEODRIVER=kmsdrm
+export XDG_RUNTIME_DIR=/run
+mkdir -p /run/mrm
+STATE=/run/mrm/crashes
+n=$(cat "$STATE" 2>/dev/null || echo 0)
+
+if [ "$n" -ge 3 ]; then export MRM_FORCE_SOFTWARE=1; fi
+if [ "$n" -ge 6 ]; then
+    echo "mrm-shell crashed $n times - starting rescue shell (type 'exit' to retry the GUI)"
+    echo 0 > "$STATE"
+    exec /bin/sh -l
+fi
+
+start=$(date +%s)
+/usr/bin/mrm-shell
+rc=$?
+now=$(date +%s)
+if [ $((now - start)) -lt 20 ] && [ "$rc" -ne 0 ]; then
+    echo $((n + 1)) > "$STATE"
+else
+    echo 0 > "$STATE"
+fi
+sleep 1
+exit "$rc"

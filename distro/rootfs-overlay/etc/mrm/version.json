@@ -1,0 +1,8 @@
+{
+  "name": "Master Recovery Manager",
+  "version": "1.0",
+  "base": "Alpine Linux (linux-lts, x86_64)",
+  "shell": "mrm-shell (C++20, SDL2 + Dear ImGui, KMS/DRM)",
+  "build": "@BUILD_DATE@",
+  "kernel": "@KERNEL@"
+}

@@ -1,0 +1,43 @@
+# Alpine packages installed into the MRM root filesystem.
+# One per line. A leading '?' marks an optional package (a warning is printed if unavailable).
+alpine-base
+linux-lts
+kmod
+eudev
+util-linux
+lsblk
+blkid
+?findmnt
+?mount
+?umount
+e2fsprogs
+btrfs-progs
+xfsprogs
+dosfstools
+exfatprogs
+ntfs-3g
+ntfs-3g-progs
+?hfsprogs
+smartmontools
+efibootmgr
+fuse3
+bzip2
+zlib
+sdl2
+mesa-dri-gallium
+mesa-egl
+mesa-gles
+mesa-gbm
+libdrm
+font-liberation
+font-dejavu
+ncurses-terminfo-base
+libstdc++
+libgcc
+?linux-firmware-amdgpu
+?linux-firmware-i915
+?linux-firmware-radeon
+?linux-firmware-nvidia
+# apfs-fuse is not in Alpine's stable repositories; build-distro.sh builds it from source
+# (github.com/sgan81/apfs-fuse) unless an 'apfs-fuse' package is available.
+?apfs-fuse

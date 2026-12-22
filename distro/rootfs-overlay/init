@@ -1,0 +1,66 @@
+#!/bin/sh
+# MRM PID 1 bootstrap (initramfs). Everything lives in RAM (the initramfs *is* the root
+# filesystem), so the boot USB / internal ESP is unmounted again as soon as the image
+# has been stashed for the installer.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm /run /tmp /mnt
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o mode=0755 tmpfs /run
+mount -t tmpfs tmpfs /tmp
+[ -d /sys/firmware/efi ] && mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null
+[ -c /dev/console ] && exec </dev/console >/dev/console 2>&1
+
+echo "Master Recovery Manager 1.0 - starting"
+hostname mrm 2>/dev/null
+
+# storage / input / DRM modules (see /etc/mrm/modules.list)
+if [ -f /etc/mrm/modules.list ]; then
+    while read -r m; do
+        case "$m" in ''|'#'*) continue ;; esac
+        modprobe -q "$m" 2>/dev/null
+    done < /etc/mrm/modules.list
+fi
+
+# device nodes
+if [ -x /sbin/udevd ]; then
+    /sbin/udevd --daemon 2>/dev/null
+    udevadm trigger --action=add 2>/dev/null
+    udevadm settle -t 8 2>/dev/null
+else
+    mdev -s
+fi
+
+# Keep a RAM copy of the image we booted from so the installer can copy it to the ESP.
+mkdir -p /run/mrm /run/mrm/boot
+EFIGUID=4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+efivar_str() { # decode a UTF-16 EFI variable
+    [ -r "/sys/firmware/efi/efivars/$1-$EFIGUID" ] && tail -c +5 "/sys/firmware/efi/efivars/$1-$EFIGUID" | tr -d '\0'
+}
+PUUID=$(efivar_str LoaderDevicePartUUID | tr 'A-Z' 'a-z')
+IMGPATH=$(efivar_str LoaderImageIdentifier | tr '\\' '/')
+stash_image() {
+    for dev in $( { [ -n "$PUUID" ] && blkid -t PARTUUID="$PUUID" -o device; blkid -t TYPE=vfat -o device; } 2>/dev/null | awk '!s[$0]++'); do
+        mount -t vfat -o ro "$dev" /run/mrm/boot 2>/dev/null || continue
+        for cand in "$IMGPATH" /EFI/MasterRecovery/mrm-x64.efi /EFI/BOOT/BOOTX64.EFI /EFI/BOOT/bootx64.efi; do
+            [ -n "$cand" ] && [ -f "/run/mrm/boot$cand" ] || continue
+            sz=$(wc -c < "/run/mrm/boot$cand")
+            [ "$sz" -gt 8000000 ] || continue
+            if cp "/run/mrm/boot$cand" /run/mrm/mrm-x64.efi; then
+                umount /run/mrm/boot
+                echo "image stashed from $dev$cand"
+                return 0
+            fi
+        done
+        umount /run/mrm/boot
+    done
+    return 1
+}
+if [ -d /sys/firmware/efi/efivars ]; then
+    stash_image || echo "warning: could not stash the boot image; installer needs a manual image path"
+fi
+
+exec /sbin/init

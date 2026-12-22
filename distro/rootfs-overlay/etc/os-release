@@ -1,0 +1,7 @@
+NAME="Master Recovery Manager"
+PRETTY_NAME="Master Recovery Manager 1.0"
+ID=mrm
+ID_LIKE=alpine
+VERSION_ID="1.0"
+VERSION="1.0"
+HOME_URL="https://example.invalid/mrm"

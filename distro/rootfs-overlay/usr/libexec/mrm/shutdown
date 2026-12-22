@@ -1,0 +1,8 @@
+#!/bin/sh
+# BusyBox init "shutdown" hook (reboot / poweroff): flush and unmount everything cleanly.
+sync
+for mp in $(awk '$2 ~ /^\/mnt\// {print $2}' /proc/mounts | sort -r); do
+    umount "$mp" 2>/dev/null || umount -l "$mp" 2>/dev/null
+done
+sync
+exit 0
