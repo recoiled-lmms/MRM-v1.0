@@ -113,12 +113,19 @@ ls -lh "$WORK/initramfs.xz"
 echo "==> unified EFI image"
 STUB=/usr/lib/systemd/boot/efi/linuxx64.efi.stub
 [ -f "$STUB" ] || { echo "error: $STUB missing (package systemd-efistub)" >&2; exit 1; }
-printf '%s' "console=tty0 quiet loglevel=3 rdinit=/init mrm.session=1" > "$WORK/cmdline.txt"
+printf '%s' "console=tty0 earlycon=efifb loglevel=7 ignore_loglevel rdinit=/init mrm.session=1" > "$WORK/cmdline.txt"
+# Section VMAs are computed from the real stub size (newer stubs are bigger than fixed offsets allow).
+align() { echo $(( ($1 + 4095) / 4096 * 4096 )); }
+STUB_END=$(objdump -h "$STUB" | awk '/^ *[0-9]+ \./ {print $3, $4}' | while read -r s v; do echo $(( 0x$s + 0x$v )); done | sort -n | tail -1)
+V_OSREL=$(align "$STUB_END")
+V_CMDLINE=$(align $(( V_OSREL + $(stat -c %s "$ROOTFS/etc/os-release") )))
+V_LINUX=$(align $(( V_CMDLINE + $(stat -c %s "$WORK/cmdline.txt") )))
+V_INITRD=$(align $(( V_LINUX + $(stat -c %s "$WORK/vmlinuz") )))
 objcopy \
-    --add-section .osrel="$ROOTFS/etc/os-release" --change-section-vma .osrel=0x20000 \
-    --add-section .cmdline="$WORK/cmdline.txt"    --change-section-vma .cmdline=0x30000 \
-    --add-section .linux="$WORK/vmlinuz"          --change-section-vma .linux=0x2000000 \
-    --add-section .initrd="$WORK/initramfs.xz"    --change-section-vma .initrd=0x3000000 \
+    --add-section .osrel="$ROOTFS/etc/os-release" --change-section-vma .osrel=$V_OSREL \
+    --add-section .cmdline="$WORK/cmdline.txt"    --change-section-vma .cmdline=$V_CMDLINE \
+    --add-section .linux="$WORK/vmlinuz"          --change-section-vma .linux=$V_LINUX \
+    --add-section .initrd="$WORK/initramfs.xz"    --change-section-vma .initrd=$V_INITRD \
     "$STUB" "$WORK/mrm-x64.efi"
 if [ -n "${MRM_SB_KEY:-}" ] && [ -n "${MRM_SB_CERT:-}" ]; then
     echo "==> signing with Secure Boot key"
