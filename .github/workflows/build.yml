@@ -1,0 +1,73 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  shell:
+    # Fast check: does mrm-shell compile? (also catches C++ errors before the long distro build)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libsdl2-dev nlohmann-json3-dev
+      - name: Configure and build
+        run: |
+          cmake -S shell -B build/shell
+          cmake --build build/shell -j"$(nproc)"
+      - name: Headless smoke test (demo mode)
+        run: SDL_VIDEODRIVER=dummy timeout 5 ./build/shell/mrm-shell --demo --software || [ $? -eq 124 ]
+
+  distro:
+    needs: shell
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+          df -h /
+
+      # Optional Secure Boot signing: add MRM_SB_KEY / MRM_SB_CERT as repository secrets (PEM text).
+      - name: Write signing key (optional)
+        if: ${{ env.HAVE_KEY == 'true' }}
+        env:
+          HAVE_KEY: ${{ secrets.MRM_SB_KEY != '' }}
+        run: |
+          echo "${{ secrets.MRM_SB_KEY }}"  > "$RUNNER_TEMP/sb.key"
+          echo "${{ secrets.MRM_SB_CERT }}" > "$RUNNER_TEMP/sb.crt"
+          echo "MRM_SB_KEY=$RUNNER_TEMP/sb.key"  >> "$GITHUB_ENV"
+          echo "MRM_SB_CERT=$RUNNER_TEMP/sb.crt" >> "$GITHUB_ENV"
+
+      - name: Build distro (Docker, alpine:latest)
+        run: ./distro/build-distro.sh
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum mrm-x64.efi mrm-x64.img | tee SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mrm-x64
+          path: |
+            dist/mrm-x64.efi
+            dist/mrm-x64.img
+            dist/SHA256SUMS
+          retention-days: 30
+
+      - name: Publish release (on tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/mrm-x64.efi
+            dist/mrm-x64.img
+            dist/SHA256SUMS
