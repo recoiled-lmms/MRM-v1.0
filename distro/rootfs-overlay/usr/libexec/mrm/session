@@ -1,12 +1,9 @@
 #!/bin/sh
 # tty1 session launcher (BusyBox init respawns this script).
 # mrm-shell logs to /run/mrm/shell.log and writes /run/mrm/ready once it has drawn real frames.
-# If it exits early, hangs, or draws nothing, the next attempt uses a different graphics path:
-#   attempt 0: kmsdrm + automatic renderer
-#   attempt 1: OpenGL ES renderer on Mesa software rasteriser
-#   attempt 2: SDL software renderer
-#   attempt 3: kmsdrm + software GL, forced to the "simple" path
-#   attempt 4+: rescue shell on tty1 showing the log and DRM diagnostics
+# Attempts: 0 kmsdrm+auto renderer, 1 GLES on llvmpipe, 2 SDL software renderer, 3 GLES on softpipe,
+# then the rescue console on VT2 (see /usr/libexec/mrm/rescue). After every failure a debug report
+# is written to the boot USB (partition label MRM-BOOT) as mrm-debug.txt.
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export HOME=/root TERM=linux LANG=C.UTF-8
 export SDL_VIDEODRIVER=kmsdrm
@@ -14,23 +11,33 @@ export XDG_RUNTIME_DIR=/run
 mkdir -p /run/mrm
 STATE=/run/mrm/attempt
 LOG=/run/mrm/shell.log
+
+# wait while the rescue console is in use
+while [ -f /run/mrm/rescue ]; do sleep 2; done
 n=$(cat "$STATE" 2>/dev/null || echo 0)
 
-rescue() {
-    echo
-    echo "==== MRM rescue console: the graphical shell failed $n times ===="
-    echo "--- last lines of $LOG"
-    tail -n 25 "$LOG" 2>/dev/null
-    echo "--- /dev/dri"; ls -l /dev/dri 2>&1
-    echo "--- input devices"; ls /dev/input 2>&1
-    echo "--- dmesg (graphics)"
-    dmesg 2>/dev/null | grep -i -E 'drm|simpledrm|efifb|i915|amdgpu|nouveau|firmware|fb0' | tail -n 25
-    echo
-    echo "Retry the GUI with:  echo 0 > $STATE; exit     (full log: $LOG)"
-    exec /bin/sh -l
+save_debug() {
+    dev=$(blkid -L MRM-BOOT 2>/dev/null) || return 0
+    mkdir -p /run/mrm/dbg
+    mount -t vfat -o rw "$dev" /run/mrm/dbg 2>/dev/null || return 0
+    {
+        echo "== $(date)  attempt $n"
+        echo "== shell.log"; cat "$LOG" 2>&1
+        echo "== /dev/dri"; ls -l /dev/dri 2>&1
+        echo "== /dev/input"; ls /dev/input 2>&1
+        echo "== lsmod"; lsmod 2>&1 | head -n 80
+        echo "== dmesg"; dmesg 2>&1
+    } > /run/mrm/dbg/mrm-debug.txt 2>&1
+    sync
+    umount /run/mrm/dbg 2>/dev/null
 }
 
-[ "$n" -ge 4 ] && { echo 0 > "$STATE"; rescue; }
+if [ "$n" -ge 4 ]; then
+    save_debug
+    touch /run/mrm/rescue
+    chvt 2 2>/dev/null
+    exit 1
+fi
 
 case "$n" in
     1) export SDL_RENDER_DRIVER=opengles2 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe ;;
@@ -46,19 +53,20 @@ t=0
 while kill -0 "$pid" 2>/dev/null; do
     if [ -f /run/mrm/ready ]; then
         wait "$pid"; rc=$?
-        echo 0 > "$STATE"      # it worked: a later crash starts again from the default path
+        echo 0 > "$STATE"
         sleep 1
         exit "$rc"
     fi
     t=$((t + 1))
     if [ "$t" -ge 30 ]; then
-        echo "watchdog: no frames after 30s, killing mrm-shell" >> "$LOG"
-        kill -9 "$pid" 2>/dev/null
+        echo "watchdog: no frames after 30s, stopping mrm-shell" >> "$LOG"
+        kill -TERM "$pid" 2>/dev/null; sleep 2; kill -KILL "$pid" 2>/dev/null
         break
     fi
     sleep 1
 done
 wait "$pid" 2>/dev/null
+save_debug
 echo $((n + 1)) > "$STATE"
 sleep 1
 exit 1
