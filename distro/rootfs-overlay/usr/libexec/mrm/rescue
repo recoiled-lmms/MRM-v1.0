@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runs on VT2 (from inittab). Idle until the session launcher gives up, then shows diagnostics.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root TERM=linux
+while [ ! -f /run/mrm/rescue ]; do sleep 2; done
+echo
+echo "==== MRM rescue console: the graphical shell failed 4 times ===="
+echo "--- last lines of /run/mrm/shell.log"; tail -n 25 /run/mrm/shell.log 2>/dev/null
+echo "--- /dev/dri"; ls -l /dev/dri 2>&1
+echo "--- input devices"; ls /dev/input 2>&1
+echo "--- graphics kernel messages"
+dmesg 2>/dev/null | grep -i -E 'drm|simpledrm|efifb|i915|amdgpu|nouveau|firmware|fb0' | tail -n 25
+echo
+echo "A full report was also written to mrm-debug.txt on the boot USB (partition MRM-BOOT)."
+echo "Type 'exit' to retry the graphical shell."
+/bin/sh -l
+echo 0 > /run/mrm/attempt
+rm -f /run/mrm/rescue
+chvt 1 2>/dev/null
+exit 0
