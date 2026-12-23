@@ -1,5 +1,7 @@
-# BusyBox init: no login prompt, no getty. tty1 runs the MRM session (respawned on crash).
+# BusyBox init: no login prompt, no getty. tty1 runs the MRM session (respawned on crash);
+# tty2 holds the rescue console, which stays idle until the session gives up.
 ::sysinit:/usr/libexec/mrm/early-setup
 tty1::respawn:/usr/libexec/mrm/session
+tty2::respawn:/usr/libexec/mrm/rescue
 ::ctrlaltdel:/sbin/reboot
 ::shutdown:/usr/libexec/mrm/shutdown
