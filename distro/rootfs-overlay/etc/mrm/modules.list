@@ -3,6 +3,10 @@ nvme
 ahci
 libahci
 sd_mod
+mmc_block
+sdhci
+sdhci_pci
+sdhci_acpi
 xhci_pci
 ehci_pci
 uhci_hcd
@@ -12,6 +16,13 @@ uas
 usbhid
 hid_generic
 evdev
+i8042
+atkbd
+psmouse
+intel_lpss_pci
+intel_lpss_acpi
+i2c_hid_acpi
+hid_multitouch
 virtio_blk
 virtio_scsi
 virtio_gpu
