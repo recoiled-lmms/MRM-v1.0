@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <unistd.h>
 
 #include "app_context.hpp"
 #include "cmd_log.hpp"
@@ -299,6 +300,13 @@ int main(int argc, char** argv) {
     bool software = false;
     SDL_Renderer* ren = make_renderer(win, force_sw, &software);
     if (!ren) { std::fprintf(stderr, "no renderer: %s\n", SDL_GetError()); return 1; }
+        {
+        SDL_RendererInfo ri;
+        int ow = 0, oh = 0;
+        SDL_GetRendererInfo(ren, &ri);
+        SDL_GetRendererOutputSize(ren, &ow, &oh);
+        std::fprintf(stderr, "mrm-shell: video=%s renderer=%s output=%dx%d\n", SDL_GetCurrentVideoDriver(), ri.name, ow, oh);
+    }
     SDL_ShowCursor(SDL_DISABLE);
 
     IMGUI_CHECKVERSION();
@@ -329,7 +337,7 @@ int main(int argc, char** argv) {
     else if (start_view == "health") { app->view = View::Health; std::vector<std::string> d; for (auto& x : app->store.devices()) if (x.is_disk()) d.push_back(x.path); app->health.scan_async(d); }
     else if (start_view == "installer") app->view = View::Installer;
     else if (start_view == "log") app->view = View::Log;
-    int frame = 0;
+    int frame = 0, frames = 0;
     bool running = true;
     while (running) {
         SDL_Event e;
@@ -354,6 +362,22 @@ int main(int argc, char** argv) {
             int s = mrm_cursor_scale(oh);
             SDL_Rect dst = {mx - MRM_CURSOR_HOTSPOT_X * s, my - MRM_CURSOR_HOTSPOT_Y * s, MRM_CURSOR_W * s, MRM_CURSOR_H * s};
             SDL_RenderCopy(ren, cur, nullptr, &dst);
+        }
+                if (++frames == 10 && shot.empty() && app->view == View::Hub) {
+            // Self-check: the window centre must not still be the clear colour.
+            int ow = 0, oh = 0;
+            SDL_GetRendererOutputSize(ren, &ow, &oh);
+            SDL_Rect r = {ow / 2, oh / 2, 1, 1};
+            Uint32 px = 0;
+            if (SDL_RenderReadPixels(ren, &r, SDL_PIXELFORMAT_ARGB8888, &px, 4) == 0) {
+                int pr = (px >> 16) & 255, pg = (px >> 8) & 255, pb = px & 255;
+                if (std::abs(pr - 11) < 4 && std::abs(pg - 67) < 4 && std::abs(pb - 117) < 4) {
+                    std::fprintf(stderr, "mrm-shell: renderer draws nothing (centre pixel is the clear colour); exiting\n");
+                    _exit(3);
+                }
+            }
+            if (FILE* f = std::fopen("/run/mrm/ready", "w")) std::fclose(f);
+            std::fprintf(stderr, "mrm-shell: first frames OK\n");
         }
         if (!shot.empty() && ++frame == 40) {
             SDL_Surface* sf = SDL_CreateRGBSurfaceWithFormat(0, io.DisplaySize.x, io.DisplaySize.y, 32, SDL_PIXELFORMAT_ARGB8888);
